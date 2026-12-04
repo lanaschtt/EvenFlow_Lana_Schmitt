@@ -59,6 +59,11 @@ import { EventItem, EventService, Registration } from './event.service';
                     <span class="muted"> · payé</span>
                   }
                 </p>
+                @if (registration.ticketId) {
+                  <button type="button" (click)="downloadTicket(registration)">
+                    Télécharger mon billet
+                  </button>
+                }
               }
               <button
                 type="button"
@@ -127,6 +132,29 @@ export class EventList {
     if (registration.checkoutUrl) {
       window.location.assign(registration.checkoutUrl);
     }
+  }
+
+  protected downloadTicket(registration: Registration): void {
+    if (!registration.ticketId) {
+      return;
+    }
+    this.actionError.set(null);
+    this.service.downloadTicket(registration.ticketId).subscribe({
+      next: (pdf) => {
+        const url = URL.createObjectURL(pdf);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'billet-eventflow.pdf';
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err: HttpErrorResponse) =>
+        this.actionError.set(
+          err.status === 409
+            ? 'Votre billet est en cours de préparation, réessayez dans quelques instants.'
+            : 'Téléchargement du billet impossible.',
+        ),
+    });
   }
 
   protected cancel(event: EventItem, registration: Registration): void {

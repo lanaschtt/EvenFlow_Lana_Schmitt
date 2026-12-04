@@ -26,6 +26,8 @@ export interface Registration {
   expiresAt: string | null;
   /** Page de paiement Stripe Checkout (inscription en attente seulement). */
   checkoutUrl: string | null;
+  /** Identifiant (UUID) du billet, une fois l'inscription confirmée. */
+  ticketId: string | null;
 }
 
 /** Collection au format JSON-LD / Hydra renvoyée par API Platform. */
@@ -61,6 +63,11 @@ export class EventService {
       { event: `/api/events/${eventId}` },
       { headers: LD_JSON },
     );
+  }
+
+  /** Télécharge le PDF du billet. Appel authentifié (JWT par l'intercepteur) : pas de lien direct. */
+  downloadTicket(ticketId: string): Observable<Blob> {
+    return this.http.get(`/api/tickets/${ticketId}/pdf`, { responseType: 'blob' });
   }
 
   cancel(registrationId: number): Observable<void> {
