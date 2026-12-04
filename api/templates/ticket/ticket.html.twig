@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Billet : {{ event.title }}</title>
+    <style>
+        body { font-family: "DejaVu Sans", sans-serif; color: #1f2937; }
+        .ticket { border: 2px solid #4f46e5; border-radius: 12px; padding: 28px; }
+        .brand { color: #4f46e5; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+        h1 { font-size: 26px; margin: 8px 0 20px; }
+        table { width: 100%; border-collapse: collapse; }
+        td { vertical-align: top; padding: 6px 0; }
+        .label { color: #6b7280; font-size: 11px; text-transform: uppercase; }
+        .value { font-size: 15px; margin-bottom: 8px; }
+        .qr { text-align: center; width: 270px; }
+        .id { font-size: 9px; color: #6b7280; margin-top: 6px; }
+        .foot { margin-top: 18px; font-size: 10px; color: #6b7280; }
+    </style>
+</head>
+<body>
+<div class="ticket">
+    <div class="brand">EventFlow · Billet d'entrée</div>
+    <h1>{{ event.title }}</h1>
+    <table>
+        <tr>
+            <td>
+                <div class="label">Date</div>
+                <div class="value">{{ event.startsAt|date('d/m/Y à H\\hi') }}</div>
+                <div class="label">Lieu</div>
+                <div class="value">{{ event.location }}</div>
+                <div class="label">Participant</div>
+                <div class="value">{{ email }}</div>
+            </td>
+            <td class="qr">
+                <img src="{{ qr }}" width="240" height="240" alt="QR code du billet">
+                <div class="id">{{ ticket.id.toRfc4122 }}</div>
+            </td>
+        </tr>
+    </table>
+    <div class="foot">Présentez ce QR code à l'entrée. Billet nominatif, valable une seule fois.</div>
+</div>
+</body>
+</html>
