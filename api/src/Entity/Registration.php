@@ -2,8 +2,13 @@
 
 namespace App\Entity;
 
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\Post;
 use App\Repository\RegistrationRepository;
+use App\State\RegistrationProcessor;
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -13,11 +18,21 @@ use Symfony\Component\Validator\Constraints as Assert;
  */
 #[ORM\Entity(repositoryClass: RegistrationRepository::class)]
 #[ORM\UniqueConstraint(name: 'uniq_registration_user_event', columns: ['user_id', 'event_id'])]
+#[ApiResource(
+    operations: [
+        new Get(security: "is_granted('ROLE_USER') and object.getUser() == user"),
+        new Post(security: "is_granted('ROLE_USER')", processor: RegistrationProcessor::class),
+    ],
+    normalizationContext: ['groups' => ['registration:read']],
+    denormalizationContext: ['groups' => ['registration:write']],
+    order: ['createdAt' => 'DESC'],
+)]
 class Registration
 {
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
+    #[Groups(['registration:read'])]
     private ?int $id = null;
 
     #[ORM\ManyToOne]
@@ -27,12 +42,15 @@ class Registration
     #[ORM\ManyToOne(inversedBy: 'registrations')]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     #[Assert\NotNull]
+    #[Groups(['registration:read', 'registration:write'])]
     private ?Event $event = null;
 
     #[ORM\Column(length: 20, enumType: RegistrationStatus::class)]
+    #[Groups(['registration:read'])]
     private RegistrationStatus $status = RegistrationStatus::Confirmed;
 
     #[ORM\Column]
+    #[Groups(['registration:read'])]
     private \DateTimeImmutable $createdAt;
 
     public function __construct()
