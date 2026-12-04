@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
@@ -10,6 +10,16 @@ export interface EventItem {
   startsAt: string;
   location: string;
   capacity: number;
+  remainingPlaces: number;
+}
+
+/** Inscription de l'utilisateur connecté (voir api/src/Entity/Registration.php). */
+export interface Registration {
+  id: number;
+  /** IRI de l'événement, par exemple « /api/events/3 ». */
+  event: string;
+  status: string;
+  createdAt: string;
 }
 
 /** Collection au format JSON-LD / Hydra renvoyée par API Platform. */
@@ -18,13 +28,36 @@ interface HydraCollection<T> {
   totalItems: number;
 }
 
+const LD_JSON = new HttpHeaders({
+  Accept: 'application/ld+json',
+  'Content-Type': 'application/ld+json',
+});
+
 @Injectable({ providedIn: 'root' })
 export class EventService {
   private readonly http = inject(HttpClient);
 
   list(): Observable<EventItem[]> {
     return this.http
-      .get<HydraCollection<EventItem>>('/api/events')
+      .get<HydraCollection<EventItem>>('/api/events', { headers: LD_JSON })
       .pipe(map((collection) => collection.member));
+  }
+
+  myRegistrations(): Observable<Registration[]> {
+    return this.http
+      .get<HydraCollection<Registration>>('/api/registrations', { headers: LD_JSON })
+      .pipe(map((collection) => collection.member));
+  }
+
+  register(eventId: number): Observable<Registration> {
+    return this.http.post<Registration>(
+      '/api/registrations',
+      { event: `/api/events/${eventId}` },
+      { headers: LD_JSON },
+    );
+  }
+
+  cancel(registrationId: number): Observable<void> {
+    return this.http.delete<void>(`/api/registrations/${registrationId}`);
   }
 }
