@@ -302,10 +302,10 @@ ne porte que l'id : le handler relit l'état réel (une inscription annulée ent
    donc l'événement par son titre, pas par son id.
 5. **Après un changement du code des handlers** (ticket 3), le worker ne recharge pas tout seul :
    `docker compose restart worker`.
-7. **Les tests lisent la file en mémoire** : chaque `createClient()` redémarre le noyau et donc le transport
-   `in-memory`. Pour compter les messages d'une série de requêtes, compter après chaque requête.
 6. **Clone propre** : la démo se fait depuis un clone vierge (`docker compose down -v && docker compose up`).
    Les migrations sont commitées. Les clés Stripe doivent être recréées dans `api/.env.local`.
+7. **Les tests lisent la file en mémoire** : chaque `createClient()` redémarre le noyau et donc le transport
+   `in-memory`. Pour compter les messages d'une série de requêtes, compter après chaque requête.
 
 ---
 
