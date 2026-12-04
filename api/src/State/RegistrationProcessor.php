@@ -10,6 +10,7 @@ use App\Entity\RegistrationStatus;
 use App\Entity\User;
 use App\Payment\PaymentGateway;
 use App\Payment\PaymentUnavailableException;
+use App\Service\TicketIssuer;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -42,6 +43,7 @@ final class RegistrationProcessor implements ProcessorInterface
         private readonly EntityManagerInterface $em,
         private readonly Security $security,
         private readonly PaymentGateway $payments,
+        private readonly TicketIssuer $tickets,
     ) {
     }
 
@@ -81,6 +83,9 @@ final class RegistrationProcessor implements ProcessorInterface
                     // La place compte dans la jauge dès maintenant, jusqu'au paiement ou à l'expiration.
                     $data->setStatus(RegistrationStatus::PendingPayment);
                     $data->setExpiresAt(new \DateTimeImmutable(self::PAYMENT_TTL));
+                } else {
+                    // Gratuit : confirmé tout de suite, le billet naît dans la même transaction.
+                    $this->tickets->issueFor($data);
                 }
                 $this->em->persist($data);
                 $this->em->flush();
@@ -94,6 +99,9 @@ final class RegistrationProcessor implements ProcessorInterface
 
         if ($registration->isPendingPayment()) {
             $this->startCheckout($registration);
+        } else {
+            // Après le commit : le PDF et le mail sont l'affaire du worker, jamais de cette requête.
+            $this->tickets->dispatch($registration);
         }
 
         return $registration;

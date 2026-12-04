@@ -74,6 +74,9 @@ class Registration
     #[Groups(['registration:read'])]
     private ?string $checkoutUrl = null;
 
+    #[ORM\OneToOne(targetEntity: Ticket::class, mappedBy: 'registration')]
+    private ?Ticket $ticket = null;
+
     public function __construct()
     {
         $this->createdAt = new \DateTimeImmutable();
@@ -163,6 +166,25 @@ class Registration
         $this->checkoutUrl = null;
 
         return $this;
+    }
+
+    public function getTicket(): ?Ticket
+    {
+        return $this->ticket;
+    }
+
+    public function attachTicket(Ticket $ticket): static
+    {
+        $this->ticket = $ticket;
+
+        return $this;
+    }
+
+    /** Identifiant du billet, pour que le front construise le lien de téléchargement. */
+    #[Groups(['registration:read'])]
+    public function getTicketId(): ?string
+    {
+        return $this->ticket?->getId()->toRfc4122();
     }
 
     public function isPendingPayment(): bool
