@@ -11,6 +11,8 @@ export interface EventItem {
   location: string;
   capacity: number;
   remainingPlaces: number;
+  /** Prix d'une place en centimes d'euro, 0 si l'événement est gratuit. */
+  priceCents: number;
 }
 
 /** Inscription de l'utilisateur connecté (voir api/src/Entity/Registration.php). */
@@ -18,8 +20,12 @@ export interface Registration {
   id: number;
   /** IRI de l'événement, par exemple « /api/events/3 ». */
   event: string;
-  status: string;
+  status: 'confirmed' | 'pending_payment' | 'paid';
   createdAt: string;
+  /** Date limite de paiement (inscription en attente seulement). */
+  expiresAt: string | null;
+  /** Page de paiement Stripe Checkout (inscription en attente seulement). */
+  checkoutUrl: string | null;
 }
 
 /** Collection au format JSON-LD / Hydra renvoyée par API Platform. */
