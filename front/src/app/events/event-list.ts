@@ -1,14 +1,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { forkJoin, Observable } from 'rxjs';
 import { EventItem, EventService, Registration } from './event.service';
 
 @Component({
   selector: 'app-event-list',
-  imports: [DatePipe],
+  imports: [CurrencyPipe, DatePipe],
   template: `
     <h1>Événements à venir</h1>
+
+    @if (paymentNotice(); as notice) {
+      <p class="notice" role="status">{{ notice }}</p>
+    }
 
     @if (actionError()) {
       <p class="error" role="alert">{{ actionError() }}</p>
@@ -24,6 +29,13 @@ import { EventItem, EventService, Registration } from './event.service';
           <li class="card">
             <h2>{{ event.title }}</h2>
             <p>{{ event.startsAt | date: 'EEEE d MMMM y, HH:mm' }} · {{ event.location }}</p>
+            <p>
+              @if (event.priceCents > 0) {
+                <strong>{{ event.priceCents / 100 | currency: 'EUR' }}</strong>
+              } @else {
+                Gratuit
+              }
+            </p>
             <p class="muted">
               @if (event.remainingPlaces === 0) {
                 <strong>Complet</strong> · {{ event.capacity }} places
@@ -32,7 +44,22 @@ import { EventItem, EventService, Registration } from './event.service';
               }
             </p>
             @if (registrationOf(event); as registration) {
-              <p><strong>✓ Inscrit</strong></p>
+              @if (registration.status === 'pending_payment') {
+                <p><strong>⏳ Paiement en attente</strong></p>
+                <p class="muted">
+                  Place réservée jusqu'à {{ registration.expiresAt | date: 'HH:mm' }}.
+                </p>
+                @if (registration.checkoutUrl) {
+                  <button type="button" (click)="pay(registration)">Payer maintenant</button>
+                }
+              } @else {
+                <p>
+                  <strong>✓ Inscrit</strong>
+                  @if (registration.status === 'paid') {
+                    <span class="muted"> · payé</span>
+                  }
+                </p>
+              }
               <button
                 type="button"
                 [disabled]="busyId() === event.id"
@@ -65,9 +92,20 @@ export class EventList {
   protected readonly error = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
   protected readonly busyId = signal<number | null>(null);
+  protected readonly paymentNotice = signal<string | null>(null);
 
   constructor() {
-    this.reload();
+    // Retour de Stripe Checkout : /events?payment=success ou ?payment=cancelled
+    const payment = inject(ActivatedRoute).snapshot.queryParamMap.get('payment');
+    if (payment === 'success') {
+      // Seul le webhook Stripe confirme le paiement : on attend que l'API ait reçu l'information.
+      this.paymentNotice.set('Paiement reçu. Confirmation de votre inscription en cours…');
+    } else if (payment === 'cancelled') {
+      this.paymentNotice.set(
+        'Paiement annulé. Votre place reste réservée quelques minutes : vous pouvez payer depuis la liste ci-dessous.',
+      );
+    }
+    this.reload(payment === 'success' ? 10 : 0);
   }
 
   protected registrationOf(event: EventItem): Registration | undefined {
@@ -75,7 +113,20 @@ export class EventList {
   }
 
   protected register(event: EventItem): void {
-    this.run(event, this.service.register(event.id));
+    this.run(event, this.service.register(event.id), (registration) => {
+      // Événement payant : direction la page de paiement Stripe.
+      if (registration.checkoutUrl) {
+        this.pay(registration);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  protected pay(registration: Registration): void {
+    if (registration.checkoutUrl) {
+      window.location.assign(registration.checkoutUrl);
+    }
   }
 
   protected cancel(event: EventItem, registration: Registration): void {
@@ -83,11 +134,18 @@ export class EventList {
   }
 
   /** Exécute une action, puis recharge la liste (places restantes et inscriptions) sans recharger la page. */
-  private run(event: EventItem, action: Observable<unknown>): void {
+  private run<T>(
+    event: EventItem,
+    action: Observable<T>,
+    redirected: (result: T) => boolean = () => false,
+  ): void {
     this.busyId.set(event.id);
     this.actionError.set(null);
     action.subscribe({
-      next: () => {
+      next: (result) => {
+        if (redirected(result)) {
+          return;
+        }
         this.busyId.set(null);
         this.reload();
       },
@@ -100,7 +158,8 @@ export class EventList {
     });
   }
 
-  private reload(): void {
+  /** Recharge la liste. `retries` : nouvelles tentatives tant qu'un paiement attend la confirmation du webhook. */
+  private reload(retries = 0): void {
     forkJoin({
       events: this.service.list(),
       registrations: this.service.myRegistrations(),
@@ -108,6 +167,16 @@ export class EventList {
       next: ({ events, registrations }) => {
         this.events.set(events);
         this.registrations.set(registrations);
+        const waiting = registrations.some((r) => r.status === 'pending_payment');
+        if (retries > 0 && waiting) {
+          setTimeout(() => this.reload(retries - 1), 2000);
+        } else if (this.paymentNotice()?.startsWith('Paiement reçu')) {
+          this.paymentNotice.set(
+            waiting
+              ? 'Paiement reçu, la confirmation tarde : rechargez la page dans un instant.'
+              : 'Paiement confirmé, votre inscription est validée.',
+          );
+        }
       },
       error: () =>
         this.error.set("Impossible de charger les événements. L'API est-elle démarrée ?"),
