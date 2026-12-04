@@ -6,12 +6,16 @@ use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
 use App\Entity\Event;
 use App\Entity\Registration;
+use App\Entity\RegistrationStatus;
 use App\Entity\User;
+use App\Payment\PaymentGateway;
+use App\Payment\PaymentUnavailableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 /**
@@ -28,9 +32,16 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  */
 final class RegistrationProcessor implements ProcessorInterface
 {
+    /**
+     * Durée de réservation d'une place en attente de paiement. Plus longue que la session Stripe
+     * (31 min) : quand la place est libérée, plus personne ne peut la payer.
+     */
+    private const PAYMENT_TTL = '+35 minutes';
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly Security $security,
+        private readonly PaymentGateway $payments,
     ) {
     }
 
@@ -42,7 +53,7 @@ final class RegistrationProcessor implements ProcessorInterface
         \assert(null !== $eventId);
 
         try {
-            return $this->em->wrapInTransaction(function () use ($data, $user, $eventId): Registration {
+            $registration = $this->em->wrapInTransaction(function () use ($data, $user, $eventId): Registration {
                 $event = $this->em->find(Event::class, $eventId, LockMode::PESSIMISTIC_WRITE);
                 if (null === $event) {
                     throw new UnprocessableEntityHttpException("Cet événement n'existe pas.");
@@ -50,8 +61,15 @@ final class RegistrationProcessor implements ProcessorInterface
                 if ($event->getStartsAt() <= new \DateTimeImmutable()) {
                     throw new UnprocessableEntityHttpException('Cet événement est passé : les inscriptions sont closes.');
                 }
-                if ($this->em->getRepository(Registration::class)->count(['user' => $user, 'event' => $event]) > 0) {
-                    throw new ConflictHttpException('Vous êtes déjà inscrit à cet événement.');
+                $existing = $this->em->getRepository(Registration::class)->findOneBy(['user' => $user, 'event' => $event]);
+                if (null !== $existing && $existing->isPendingPayment() && $existing->getExpiresAt() <= new \DateTimeImmutable()) {
+                    // Paiement abandonné : la place est déjà libre, on repart de zéro.
+                    $this->em->remove($existing);
+                    $this->em->flush();
+                    $existing = null;
+                }
+                if (null !== $existing) {
+                    throw new ConflictHttpException($existing->isPendingPayment() ? 'Un paiement est déjà en attente pour cet événement : finalisez-le ou attendez son expiration.' : 'Vous êtes déjà inscrit à cet événement.');
                 }
                 if ($event->countRegistrations() >= $event->getCapacity()) {
                     throw new ConflictHttpException('Cet événement est complet.');
@@ -59,6 +77,11 @@ final class RegistrationProcessor implements ProcessorInterface
 
                 $data->setUser($user);
                 $data->setEvent($event);
+                if ($event->requiresPayment()) {
+                    // La place compte dans la jauge dès maintenant, jusqu'au paiement ou à l'expiration.
+                    $data->setStatus(RegistrationStatus::PendingPayment);
+                    $data->setExpiresAt(new \DateTimeImmutable(self::PAYMENT_TTL));
+                }
                 $this->em->persist($data);
                 $this->em->flush();
 
@@ -68,5 +91,30 @@ final class RegistrationProcessor implements ProcessorInterface
             // Filet de sécurité : la contrainte d'unicité de la base a eu le dernier mot.
             throw new ConflictHttpException('Vous êtes déjà inscrit à cet événement.');
         }
+
+        if ($registration->isPendingPayment()) {
+            $this->startCheckout($registration);
+        }
+
+        return $registration;
+    }
+
+    /**
+     * Appelé APRÈS la transaction : on ne garde jamais un verrou de base pendant un appel réseau.
+     * Si Stripe est indisponible, l'inscription est annulée et l'utilisateur peut réessayer plus tard.
+     */
+    private function startCheckout(Registration $registration): void
+    {
+        try {
+            $checkout = $this->payments->createCheckout($registration);
+        } catch (PaymentUnavailableException) {
+            $this->em->remove($registration);
+            $this->em->flush();
+
+            throw new ServiceUnavailableHttpException(null, 'Le paiement est momentanément indisponible. Votre inscription n\'a pas été enregistrée, réessayez dans quelques minutes.');
+        }
+
+        $registration->attachCheckoutSession($checkout->id, $checkout->url);
+        $this->em->flush();
     }
 }
