@@ -11,6 +11,7 @@ use ApiPlatform\Metadata\Post;
 use App\Repository\EventRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
+use Doctrine\Common\Collections\Criteria;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -57,6 +58,11 @@ class Event
     #[ORM\Column]
     #[Assert\Positive]
     private int $capacity = 50;
+
+    /** Prix d'une place en centimes d'euro. 0 = événement gratuit (pas de passage par Stripe). */
+    #[ORM\Column(options: ['default' => 0])]
+    #[Assert\PositiveOrZero]
+    private int $priceCents = 0;
 
     /**
      * Pas de getter volontairement : la collection n'est pas exposée par l'API,
@@ -137,9 +143,39 @@ class Event
         return $this;
     }
 
+    public function getPriceCents(): int
+    {
+        return $this->priceCents;
+    }
+
+    public function setPriceCents(int $priceCents): static
+    {
+        $this->priceCents = $priceCents;
+
+        return $this;
+    }
+
+    public function requiresPayment(): bool
+    {
+        return $this->priceCents > 0;
+    }
+
+    /**
+     * Inscriptions qui occupent une place : confirmées, payées, ou en attente de paiement
+     * et pas encore expirées. Une inscription expirée libère sa place sans attendre un nettoyage.
+     */
     public function countRegistrations(): int
     {
-        return $this->registrations->count();
+        $expr = Criteria::expr();
+        $criteria = Criteria::create()->where($expr->orX(
+            $expr->in('status', [RegistrationStatus::Confirmed, RegistrationStatus::Paid]),
+            $expr->andX(
+                $expr->eq('status', RegistrationStatus::PendingPayment),
+                $expr->gt('expiresAt', new \DateTimeImmutable()),
+            ),
+        ));
+
+        return $this->registrations->matching($criteria)->count();
     }
 
     /** Places restantes, calculées par COUNT : toujours cohérentes avec les inscriptions réelles. */

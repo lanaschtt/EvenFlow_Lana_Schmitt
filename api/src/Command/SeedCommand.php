@@ -45,18 +45,25 @@ final class SeedCommand
 
         if (0 === $this->em->getRepository(Event::class)->count([])) {
             $events = [
-                ['Soirée jeux de société', 'Salle polyvalente', 30, '+7 days 19:00'],
-                ["Concert de l'orchestre étudiant", 'Amphi A', 200, '+14 days 20:30'],
-                ['Atelier réparation vélo', 'Parking IUT', 3, '+21 days 14:00'],
+                ['Soirée jeux de société', 'Salle polyvalente', 30, '+7 days 19:00', 0],
+                ["Concert de l'orchestre étudiant", 'Amphi A', 200, '+14 days 20:30', 1500],
+                ['Atelier réparation vélo', 'Parking IUT', 3, '+21 days 14:00', 0],
             ];
-            foreach ($events as [$title, $location, $capacity, $when]) {
+            foreach ($events as [$title, $location, $capacity, $when, $priceCents]) {
                 $this->em->persist((new Event())
                     ->setTitle($title)
                     ->setLocation($location)
                     ->setCapacity($capacity)
+                    ->setPriceCents($priceCents)
                     ->setStartsAt(new \DateTimeImmutable($when)));
             }
             $output->writeln(\count($events).' événements créés');
+        }
+
+        // Le concert (15 €) sert aux démonstrations de paiement ; rattrape les bases créées avant le ticket 2.
+        $concert = $this->em->getRepository(Event::class)->findOneBy(['title' => "Concert de l'orchestre étudiant"]);
+        if (null !== $concert && 0 === $concert->getPriceCents()) {
+            $concert->setPriceCents(1500);
         }
 
         $this->em->flush();

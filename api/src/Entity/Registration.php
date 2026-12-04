@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use App\Repository\RegistrationRepository;
 use App\State\RegistrationProcessor;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -20,6 +21,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  */
 #[ORM\Entity(repositoryClass: RegistrationRepository::class)]
 #[ORM\UniqueConstraint(name: 'uniq_registration_user_event', columns: ['user_id', 'event_id'])]
+#[ORM\Index(name: 'idx_registration_stripe_session', columns: ['stripe_session_id'])]
 #[ApiResource(
     operations: [
         // GetCollection : filtrée sur l'utilisateur courant par MyRegistrationsExtension
@@ -58,6 +60,19 @@ class Registration
     #[ORM\Column]
     #[Groups(['registration:read'])]
     private \DateTimeImmutable $createdAt;
+
+    /** Paiement en attente : la place est libérée après cette date si le paiement n'a pas eu lieu. */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['registration:read'])]
+    private ?\DateTimeImmutable $expiresAt = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $stripeSessionId = null;
+
+    /** Page de paiement Stripe Checkout (inscription en attente de paiement seulement). */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[Groups(['registration:read'])]
+    private ?string $checkoutUrl = null;
 
     public function __construct()
     {
@@ -108,5 +123,50 @@ class Registration
     public function getCreatedAt(): \DateTimeImmutable
     {
         return $this->createdAt;
+    }
+
+    public function getExpiresAt(): ?\DateTimeImmutable
+    {
+        return $this->expiresAt;
+    }
+
+    public function setExpiresAt(?\DateTimeImmutable $expiresAt): static
+    {
+        $this->expiresAt = $expiresAt;
+
+        return $this;
+    }
+
+    public function getStripeSessionId(): ?string
+    {
+        return $this->stripeSessionId;
+    }
+
+    public function getCheckoutUrl(): ?string
+    {
+        return $this->checkoutUrl;
+    }
+
+    public function attachCheckoutSession(string $sessionId, string $url): static
+    {
+        $this->stripeSessionId = $sessionId;
+        $this->checkoutUrl = $url;
+
+        return $this;
+    }
+
+    /** Le paiement est confirmé : la place est définitivement acquise. */
+    public function markPaid(): static
+    {
+        $this->status = RegistrationStatus::Paid;
+        $this->expiresAt = null;
+        $this->checkoutUrl = null;
+
+        return $this;
+    }
+
+    public function isPendingPayment(): bool
+    {
+        return RegistrationStatus::PendingPayment === $this->status;
     }
 }
