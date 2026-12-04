@@ -29,6 +29,10 @@ final class SeedCommand
             ['user@eventflow.test', []],
             ['admin@eventflow.test', ['ROLE_ADMIN']],
         ];
+        // Comptes dédiés au script de démonstration de concurrence (scripts/concurrency-test.sh)
+        for ($i = 1; $i <= 10; ++$i) {
+            $users[] = ["load$i@eventflow.test", []];
+        }
         foreach ($users as [$email, $roles]) {
             if ($this->em->getRepository(User::class)->findOneBy(['email' => $email])) {
                 continue;
