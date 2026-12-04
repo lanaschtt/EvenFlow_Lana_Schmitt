@@ -15,6 +15,8 @@
         <ini name="error_reporting" value="-1" />
         <server name="APP_ENV" value="test" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
+        <!-- Force SQLite : sans cela, la variable DATABASE_URL du conteneur Docker (PostgreSQL de dev) l'emporte sur .env.test et les tests videraient la base de dev. -->
+        <env name="DATABASE_URL" value="sqlite:///%kernel.project_dir%/var/test.db" force="true" />
     </php>
 
     <testsuites>
