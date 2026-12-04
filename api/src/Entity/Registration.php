@@ -3,7 +3,9 @@
 namespace App\Entity;
 
 use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use App\Repository\RegistrationRepository;
 use App\State\RegistrationProcessor;
@@ -20,8 +22,12 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\UniqueConstraint(name: 'uniq_registration_user_event', columns: ['user_id', 'event_id'])]
 #[ApiResource(
     operations: [
+        // GetCollection : filtrée sur l'utilisateur courant par MyRegistrationsExtension
+        new GetCollection(security: "is_granted('ROLE_USER')"),
         new Get(security: "is_granted('ROLE_USER') and object.getUser() == user"),
         new Post(security: "is_granted('ROLE_USER')", processor: RegistrationProcessor::class),
+        // Annuler = supprimer l'inscription : la place est libérée (calcul par COUNT)
+        new Delete(security: "is_granted('ROLE_USER') and object.getUser() == user"),
     ],
     normalizationContext: ['groups' => ['registration:read']],
     denormalizationContext: ['groups' => ['registration:write']],
