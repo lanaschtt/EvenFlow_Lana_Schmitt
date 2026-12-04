@@ -65,7 +65,7 @@ final class TicketDownloadTest extends ApiTestCase
     {
         $this->createUser('alice@eventflow.test');
         $client = $this->createAuthenticatedClient('alice@eventflow.test');
-        $client->request('GET', '/api/tickets/'.'018f0000-0000-4000-8000-000000000000'.'/pdf');
+        $client->request('GET', '/api/tickets/018f0000-0000-4000-8000-000000000000/pdf');
         $this->assertResponseStatusCodeSame(404);
 
         $pending = $this->ticketOf($this->em->getRepository(User::class)->findOneBy(['email' => 'alice@eventflow.test']), withPdf: false);
