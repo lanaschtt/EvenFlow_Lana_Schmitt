@@ -141,4 +141,10 @@ class Event
     {
         return $this->registrations->count();
     }
+
+    /** Places restantes, calculées par COUNT : toujours cohérentes avec les inscriptions réelles. */
+    public function getRemainingPlaces(): int
+    {
+        return max(0, $this->capacity - $this->countRegistrations());
+    }
 }
